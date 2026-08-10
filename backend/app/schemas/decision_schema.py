@@ -1,25 +1,18 @@
-from typing import Optional
+from typing import Literal
 
 from pydantic import BaseModel
 
 
-class DecisionMemoryCreate(BaseModel):
-
-    requirement: str
-
-    decision: str
-
-    reason: str
-
-    context: Optional[str] = None
+class DecisionCreate(BaseModel):
+    proposal_id: str
+    status: Literal[
+        "accepted",
+        "rejected",
+        "neither"
+    ]
 
 
-class DecisionMemoryResponse(BaseModel):
-
-    requirement: str
-
-    decision: str
-
-    reason: str
-
-    context: Optional[str] = None
+class DecisionResponse(BaseModel):
+    id: str
+    proposal_id: str
+    status: str

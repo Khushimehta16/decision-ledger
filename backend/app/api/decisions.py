@@ -1,105 +1,53 @@
-from fastapi import APIRouter
+from uuid import uuid4
+
+from fastapi import APIRouter, HTTPException
 
 from app.schemas.decision_schema import (
-    DecisionMemoryCreate,
-    DecisionMemoryResponse
+    DecisionCreate,
+    DecisionResponse
 )
-
-from app.services.decision_memory import DecisionMemory
-from app.services.recommendation_service import RecommendationService
-from app.services.decision_analyzer import DecisionAnalyzer
-
 
 router = APIRouter(
     prefix="/decisions",
     tags=["Decisions"]
 )
 
-
-memory_service = DecisionMemory()
-recommendation_service = RecommendationService()
+decisions = []
 
 
 @router.post(
-    "/memory",
-    response_model=DecisionMemoryResponse
+    "/",
+    response_model=DecisionResponse
 )
-def create_decision_memory(
-    data: DecisionMemoryCreate
-):
+def create_decision(data: DecisionCreate):
 
-    memory = memory_service.create_memory(
-        requirement=data.requirement,
-        decision=data.decision,
-        reason=data.reason,
-        context=data.context
-    )
+    decision = {
+        "id": str(uuid4()),
+        "proposal_id": data.proposal_id,
+        "status": data.status
+    }
 
-    return memory
+    decisions.append(decision)
+
+    return decision
 
 
-@router.get("/memory")
-def get_decision_memories():
+@router.get("/")
+def get_decisions():
 
     return {
-        "message": "Decision memories are stored in Qdrant."
+        "decisions": decisions
     }
 
 
-@router.post("/memory/search")
-def search_decision_memory(
-    requirement: str
-):
+@router.get("/{decision_id}")
+def get_decision(decision_id: str):
 
-    matches = memory_service.find_similar(
-        requirement
+    for decision in decisions:
+        if decision["id"] == decision_id:
+            return decision
+
+    raise HTTPException(
+        status_code=404,
+        detail="Decision not found"
     )
-
-    return {
-        "requirement": requirement,
-        "matches": matches
-    }
-
-
-@router.post("/recommend")
-def get_recommendation(
-    requirement: str
-):
-
-    matches = memory_service.find_similar(
-        requirement
-    )
-
-    recommendation = recommendation_service.generate_recommendation(
-        requirement=requirement,
-        memories=matches
-    )
-
-    return {
-        "requirement": requirement,
-        **recommendation
-    }
-
-
-@router.post("/analyze")
-def analyze_decision(
-    requirement: str
-):
-
-    matches = memory_service.find_similar(
-        requirement
-    )
-
-    recommendation = recommendation_service.generate_recommendation(
-        requirement=requirement,
-        memories=matches
-    )
-
-    analysis = DecisionAnalyzer.analyze(
-        recommendation
-    )
-
-    return {
-        "requirement": requirement,
-        **analysis
-    }
