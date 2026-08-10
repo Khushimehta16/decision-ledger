@@ -3,6 +3,9 @@ from uuid import uuid4
 
 from fastapi import APIRouter, UploadFile, File, HTTPException
 
+from app.services.document_reader import DocumentReader
+from app.services.requirement_extractor import RequirementExtractor
+
 
 router = APIRouter(
     prefix="/documents",
@@ -11,7 +14,10 @@ router = APIRouter(
 
 
 UPLOAD_DIR = Path("app/uploads")
-UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+UPLOAD_DIR.mkdir(
+    parents=True,
+    exist_ok=True
+)
 
 
 ALLOWED_EXTENSIONS = {
@@ -36,6 +42,7 @@ async def upload_document(
     document_id = str(uuid4())
 
     filename = f"{document_id}{extension}"
+
     file_path = UPLOAD_DIR / filename
 
     content = await file.read()
@@ -43,10 +50,28 @@ async def upload_document(
     with open(file_path, "wb") as buffer:
         buffer.write(content)
 
+    try:
+        extracted_text = DocumentReader.extract_text(
+            str(file_path)
+        )
+
+        requirements = RequirementExtractor.extract(
+            extracted_text
+        )
+
+    except Exception as error:
+        file_path.unlink(missing_ok=True)
+
+        raise HTTPException(
+            status_code=400,
+            detail=f"Unable to process document: {str(error)}"
+        )
+
     return {
-        "message": "Document uploaded successfully",
+        "message": "Document processed successfully",
         "document_id": document_id,
         "filename": file.filename,
         "file_type": extension,
-        "file_path": str(file_path)
+        "text_length": len(extracted_text),
+        "requirements": requirements
     }
