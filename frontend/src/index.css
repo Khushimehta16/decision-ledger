@@ -1,0 +1,21 @@
+@import "tailwindcss";
+
+@theme {
+  --color-ink-900: #0b1220;
+  --color-ink-700: #1e293b;
+  --color-ink-500: #475569;
+  --color-ink-400: #64748b;
+  --color-ink-200: #cbd5e1;
+  --color-ink-100: #e2e8f0;
+  --color-ink-50:  #f8fafc;
+
+  --color-status-ok: #16a34a;
+  --color-status-ok-bg: #f0fdf4;
+  --color-status-review: #d97706;
+  --color-status-review-bg: #fffbeb;
+  --color-status-risk: #dc2626;
+  --color-status-risk-bg: #fef2f2;
+
+  --color-accent: #2563eb;
+  --color-accent-bg: #eff6ff;
+}
