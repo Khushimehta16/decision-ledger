@@ -7,12 +7,13 @@ from app.schemas.decision_schema import (
     DecisionResponse
 )
 
+from app.services.store import decision_store
+
+
 router = APIRouter(
     prefix="/decisions",
-    tags=["Decisions"]
+    tags=["Decision History"]
 )
-
-decisions = []
 
 
 @router.post(
@@ -23,11 +24,23 @@ def create_decision(data: DecisionCreate):
 
     decision = {
         "id": str(uuid4()),
+        "tender_id": data.tender_id,
         "proposal_id": data.proposal_id,
-        "status": data.status
+        "company_id": data.company_id,
+        "decision": data.decision,
+        "outcome": data.outcome,
+        "reason": data.reason,
+
+        "fields": [
+            {
+                "field": item.field,
+                "value": item.value
+            }
+            for item in data.fields
+        ]
     }
 
-    decisions.append(decision)
+    decision_store.save(decision)
 
     return decision
 
@@ -35,19 +48,25 @@ def create_decision(data: DecisionCreate):
 @router.get("/")
 def get_decisions():
 
+    records = decision_store.get_all()
+
     return {
-        "decisions": decisions
+        "count": len(records),
+        "decisions": records
     }
 
 
 @router.get("/{decision_id}")
 def get_decision(decision_id: str):
 
-    for decision in decisions:
-        if decision["id"] == decision_id:
-            return decision
-
-    raise HTTPException(
-        status_code=404,
-        detail="Decision not found"
+    decision = decision_store.get_by_id(
+        decision_id
     )
+
+    if not decision:
+        raise HTTPException(
+            status_code=404,
+            detail="Decision not found"
+        )
+
+    return decision

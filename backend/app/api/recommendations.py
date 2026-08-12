@@ -1,4 +1,9 @@
 from fastapi import APIRouter
+from pydantic import BaseModel
+
+from app.services.store import decision_store
+from app.services.recommendation_service import RecommendationService
+
 
 router = APIRouter(
     prefix="/recommendations",
@@ -6,24 +11,20 @@ router = APIRouter(
 )
 
 
+class RecommendationRequest(BaseModel):
+    evaluation: dict
+
+
+recommendation_service = RecommendationService(
+    decision_store
+)
+
+
 @router.post("/")
-def get_recommendation(evaluation: dict):
+def generate_recommendation(
+    data: RecommendationRequest
+):
 
-    statuses = [
-        item.get("status")
-        for item in evaluation.values()
-        if isinstance(item, dict)
-    ]
-
-    if "red" in statuses:
-        recommendation = "Reject"
-
-    elif "yellow" in statuses:
-        recommendation = "Review"
-
-    else:
-        recommendation = "Accept"
-
-    return {
-        "recommendation": recommendation
-    }
+    return recommendation_service.generate_recommendation(
+        data.evaluation
+    )

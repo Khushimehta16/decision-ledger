@@ -2,11 +2,10 @@ from uuid import uuid4
 
 from fastapi import APIRouter, HTTPException
 
-from app.schemas.proposal_schema import (
+from app.schemas.proposal import (
     ProposalCreate,
     ProposalResponse
 )
-
 router = APIRouter(
     prefix="/proposals",
     tags=["Proposals"]

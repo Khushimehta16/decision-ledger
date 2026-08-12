@@ -2,7 +2,7 @@ from uuid import uuid4
 
 from fastapi import APIRouter, HTTPException
 
-from app.schemas.requirement_schema import (
+from backend.app.schemas.requirement import (
     RequirementCreate,
     RequirementResponse
 )

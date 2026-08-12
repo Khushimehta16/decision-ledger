@@ -1,59 +1,36 @@
-from typing import Optional
-
-
 class DecisionMemory:
 
-    def create_memory(
-        self,
-        requirement: str,
-        decision: str,
-        reason: str,
-        context: Optional[str] = None
-    ) -> dict:
+    def __init__(self, store):
+        self.store = store
 
-        return {
-            "requirement": requirement,
-            "decision": decision,
-            "reason": reason,
-            "context": context
-        }
+    def find_similar(self, field: str) -> list[dict]:
+        """
+        Find historical decisions that contain
+        the requested field.
+        """
 
-    def find_similar(
-        self,
-        requirement: str,
-        memories: list[dict]
-    ) -> list[dict]:
-
-        requirement_words = set(
-            requirement.lower().split()
-        )
+        decisions = self.store.get_all()
 
         matches = []
 
-        for memory in memories:
+        for decision in decisions:
 
-            memory_words = set(
-                memory["requirement"]
-                .lower()
-                .split()
-            )
+            fields = decision.get("fields", [])
 
-            common_words = (
-                requirement_words & memory_words
-            )
+            for item in fields:
 
-            if common_words:
-
-                score = len(common_words)
+                if item.get("field") != field:
+                    continue
 
                 matches.append({
-                    **memory,
-                    "similarity_score": score
+                    "field": field,
+                    "value": item.get("value"),
+                    "decision": decision.get("decision"),
+                    "outcome": decision.get("outcome"),
+                    "reason": decision.get("reason"),
+                    "tender_id": decision.get("tender_id"),
+                    "proposal_id": decision.get("proposal_id"),
+                    "company_id": decision.get("company_id")
                 })
-
-        matches.sort(
-            key=lambda item: item["similarity_score"],
-            reverse=True
-        )
 
         return matches

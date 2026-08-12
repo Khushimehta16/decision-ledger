@@ -8,6 +8,10 @@ class DocumentReader:
 
     @staticmethod
     def extract_text(file_path: str) -> str:
+        """
+        Extract text from PDF or DOCX files.
+        """
+
         extension = Path(file_path).suffix.lower()
 
         if extension == ".pdf":
@@ -16,15 +20,13 @@ class DocumentReader:
         if extension == ".docx":
             return DocumentReader._read_docx(file_path)
 
-        if extension == ".txt":
-            return DocumentReader._read_txt(file_path)
-
         raise ValueError(
-            f"Unsupported file type: {extension}"
+            "Only PDF and DOCX files are supported."
         )
 
     @staticmethod
     def _read_pdf(file_path: str) -> str:
+
         reader = PdfReader(file_path)
 
         pages = []
@@ -39,6 +41,7 @@ class DocumentReader:
 
     @staticmethod
     def _read_docx(file_path: str) -> str:
+
         document = Document(file_path)
 
         paragraphs = []
@@ -48,9 +51,3 @@ class DocumentReader:
                 paragraphs.append(paragraph.text)
 
         return "\n".join(paragraphs)
-
-    @staticmethod
-    def _read_txt(file_path: str) -> str:
-        return Path(file_path).read_text(
-            encoding="utf-8"
-        )
