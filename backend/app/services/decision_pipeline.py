@@ -1,87 +1,73 @@
-from app.services.store import decision_store
 from app.services.evaluation_service import EvaluationService
 from app.services.recommendation_service import RecommendationService
 
 
 class DecisionPipeline:
 
-    def __init__(self):
+    def __init__(self, store):
+
+        self.store = store
 
         self.evaluation_service = EvaluationService(
-            decision_store
+            store
         )
 
         self.recommendation_service = RecommendationService(
-            decision_store
+            store
         )
-
 
     def run(
         self,
         requirements: list[dict],
-        proposal: list[dict],
-        tender_id: str | None = None,
-        proposal_id: str | None = None
+        proposal: list[dict]
     ) -> dict:
 
-        # Stage 1
-        evaluation = self.evaluation_service.evaluate(
-            requirements,
-            proposal
-        )
-
-
-        # Stage 2
-        recommendation = (
-            self.recommendation_service
-            .generate_recommendation(
-                evaluation
+        evaluation_result = (
+            self.evaluation_service.evaluate(
+                requirements=requirements,
+                proposal=proposal
             )
         )
 
+        recommendation = (
+            self.recommendation_service
+            .generate_recommendation(
+                evaluation_result
+            )
+        )
 
-        # Stage 3
-        ledger_record = decision_store.save({
+        decision = evaluation_result.get(
+            "decision"
+        )
 
-            "tender_id": tender_id,
-
-            "proposal_id": proposal_id,
-
-            "decision": evaluation[
-                "decision"
-            ],
-
-            "evaluation": evaluation[
-                "evaluation"
-            ],
-
-            "summary": evaluation[
-                "summary"
-            ],
-
+        ledger = self.store.save({
+            "tender_id": None,
+            "proposal_id": None,
+            "decision": decision,
+            "evaluation": evaluation_result.get(
+                "evaluation",
+                []
+            ),
+            "summary": evaluation_result.get(
+                "summary",
+                {}
+            ),
             "recommendation": recommendation,
-
-            "reason": recommendation[
+            "reason": recommendation.get(
                 "reason"
-            ]
+            )
         })
 
-
         return {
-
-            "evaluation": evaluation[
-                "evaluation"
-            ],
-
-            "decision": evaluation[
-                "decision"
-            ],
-
-            "summary": evaluation[
-                "summary"
-            ],
-
+            "evaluation": evaluation_result.get(
+                "evaluation",
+                []
+            ),
+            "decision": decision,
+            "summary": evaluation_result.get(
+                "summary",
+                {}
+            ),
             "recommendation": recommendation,
-
-            "ledger": ledger_record
+            "ledger": ledger
         }

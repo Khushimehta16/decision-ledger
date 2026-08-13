@@ -1,10 +1,19 @@
-from pathlib import Path
-from tempfile import NamedTemporaryFile
+from fastapi import (
+    APIRouter,
+    UploadFile,
+    File,
+    HTTPException,
+    Depends
+)
 
-from fastapi import APIRouter, UploadFile, File, HTTPException
+from sqlalchemy.orm import Session
+
+from app.core.database import get_db
 
 from app.services.tender_processor import TenderProcessor
+from app.services.proposal_processor import ProposalProcessor
 from app.services.decision_pipeline import DecisionPipeline
+from app.services.decision_store import DecisionStore
 
 
 router = APIRouter(
@@ -19,72 +28,207 @@ ALLOWED_EXTENSIONS = {
 }
 
 
-pipeline = DecisionPipeline()
-
-
-@router.post("/upload")
-async def upload_tender(
-    file: UploadFile = File(...)
+@router.post("/process")
+async def process_documents(
+    tender_file: UploadFile = File(...),
+    proposal_file: UploadFile = File(...),
+    db: Session = Depends(get_db)
 ):
-    if not file.filename:
-        raise HTTPException(
-            status_code=400,
-            detail="Filename is required."
-        )
 
-    extension = Path(file.filename).suffix.lower()
-
-    if extension not in ALLOWED_EXTENSIONS:
-        raise HTTPException(
-            status_code=400,
-            detail="Only PDF and DOCX files are allowed."
-        )
-
-    content = await file.read()
-
-    if not content:
-        raise HTTPException(
-            status_code=400,
-            detail="Uploaded file is empty."
-        )
-
-    temporary_path = None
+    tender_path = None
+    proposal_path = None
 
     try:
 
-        with NamedTemporaryFile(
-            delete=False,
-            suffix=extension
-        ) as temporary_file:
+        # -----------------------------
+        # Validate tender
+        # -----------------------------
 
-            temporary_file.write(content)
-            temporary_path = Path(
-                temporary_file.name
+        if not tender_file.filename:
+            raise HTTPException(
+                status_code=400,
+                detail="Tender filename is required."
+            )
+
+        tender_extension = Path(
+            tender_file.filename
+        ).suffix.lower()
+
+        if tender_extension not in ALLOWED_EXTENSIONS:
+            raise HTTPException(
+                status_code=400,
+                detail="Tender must be PDF or DOCX."
             )
 
         # -----------------------------
-        # EXTRACT TENDER REQUIREMENTS
+        # Validate proposal
+        # -----------------------------
+
+        if not proposal_file.filename:
+            raise HTTPException(
+                status_code=400,
+                detail="Proposal filename is required."
+            )
+
+        proposal_extension = Path(
+            proposal_file.filename
+        ).suffix.lower()
+
+        if proposal_extension not in ALLOWED_EXTENSIONS:
+            raise HTTPException(
+                status_code=400,
+                detail="Proposal must be PDF or DOCX."
+            )
+
+        # -----------------------------
+        # Read files
+        # -----------------------------
+
+        tender_content = await tender_file.read()
+        proposal_content = await proposal_file.read()
+
+        if not tender_content:
+            raise HTTPException(
+                status_code=400,
+                detail="Tender file is empty."
+            )
+
+        if not proposal_content:
+            raise HTTPException(
+                status_code=400,
+                detail="Proposal file is empty."
+            )
+
+        # -----------------------------
+        # Temporary tender
+        # -----------------------------
+
+        with NamedTemporaryFile(
+            delete=False,
+            suffix=tender_extension
+        ) as temporary_tender:
+
+            temporary_tender.write(
+                tender_content
+            )
+
+            tender_path = Path(
+                temporary_tender.name
+            )
+
+        # -----------------------------
+        # Temporary proposal
+        # -----------------------------
+
+        with NamedTemporaryFile(
+            delete=False,
+            suffix=proposal_extension
+        ) as temporary_proposal:
+
+            temporary_proposal.write(
+                proposal_content
+            )
+
+            proposal_path = Path(
+                temporary_proposal.name
+            )
+
+        # -----------------------------
+        # Tender extraction
         # -----------------------------
 
         tender_result = TenderProcessor.process(
-            str(temporary_path)
+            str(tender_path)
         )
 
-        requirements = tender_result["requirements"]
+        requirements = tender_result.get(
+            "requirements",
+            []
+        )
 
         if not requirements:
             raise HTTPException(
                 status_code=400,
-                detail="No requirements could be extracted from the tender."
+                detail="No requirements could be extracted."
             )
 
+        # -----------------------------
+        # Proposal extraction
+        # -----------------------------
+
+        proposal_result = ProposalProcessor.process(
+            str(proposal_path)
+        )
+
+        proposal = proposal_result.get(
+            "proposal",
+            []
+        )
+
+        if not proposal:
+            raise HTTPException(
+                status_code=400,
+                detail="No proposal values could be extracted."
+            )
+
+        # -----------------------------
+        # DATABASE STORE
+        # -----------------------------
+
+        store = DecisionStore(db)
+
+        # -----------------------------
+        # DECISION PIPELINE
+        # -----------------------------
+
+        pipeline = DecisionPipeline(
+            store
+        )
+
+        pipeline_result = pipeline.run(
+            requirements=requirements,
+            proposal=proposal
+        )
+
+        # -----------------------------
+        # RESPONSE
+        # -----------------------------
+
         return {
-            "filename": file.filename,
-            "file_type": extension,
-            "text_length": len(
-                tender_result["text"]
-            ),
-            "requirements": requirements
+            "tender": {
+                "filename": tender_file.filename,
+                "requirements": requirements
+            },
+
+            "proposal": {
+                "filename": proposal_file.filename,
+                "values": proposal
+            },
+
+            "evaluation": pipeline_result[
+                "evaluation"
+            ],
+
+            "decision": pipeline_result[
+                "decision"
+            ],
+
+            "summary": pipeline_result[
+                "summary"
+            ],
+
+            "recommendation": pipeline_result[
+                "recommendation"
+            ],
+
+            "ledger": pipeline_result[
+                "ledger"
+            ],
+
+            "message": (
+                "Tender and proposal were processed "
+                "through the complete decision pipeline."
+            )
         }
 
     except HTTPException:
@@ -92,14 +236,24 @@ async def upload_tender(
 
     except Exception as error:
 
+        print(
+            "PIPELINE ERROR:",
+            repr(error)
+        )
+
         raise HTTPException(
-            status_code=400,
-            detail=f"Unable to process tender: {str(error)}"
+            status_code=500,
+            detail=f"Pipeline error: {str(error)}"
         )
 
     finally:
 
-        if temporary_path:
-            temporary_path.unlink(
+        if tender_path:
+            tender_path.unlink(
+                missing_ok=True
+            )
+
+        if proposal_path:
+            proposal_path.unlink(
                 missing_ok=True
             )

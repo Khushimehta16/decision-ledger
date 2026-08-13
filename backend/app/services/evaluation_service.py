@@ -1,8 +1,15 @@
-from app.services.decision_memory import DecisionMemory
+from app.services.decision_memory import (
+    DecisionMemory
+)
+
+
 class EvaluationService:
 
     def __init__(self, store):
-        self.memory = DecisionMemory(store)
+
+        self.memory = DecisionMemory(
+            store
+        )
 
     def evaluate(
         self,
@@ -24,11 +31,18 @@ class EvaluationService:
         for requirement in requirements:
 
             field = requirement["field"]
+
             required = requirement["value"]
 
-            proposed = proposal_values.get(field)
+            proposed = proposal_values.get(
+                field
+            )
 
-            historical = self.memory.find_similar(field)
+            historical = (
+                self.memory.find_similar(
+                    field
+                )
+            )
 
             result = self._evaluate_field(
                 field,
@@ -49,17 +63,22 @@ class EvaluationService:
                 red += 1
 
         if red > 0:
+
             decision = "rejected"
 
         elif yellow > 0:
+
             decision = "needs_review"
 
         else:
+
             decision = "approved"
 
         return {
             "evaluation": results,
+
             "decision": decision,
+
             "summary": {
                 "total": len(results),
                 "green": green,
@@ -75,10 +94,6 @@ class EvaluationService:
         proposed,
         historical
     ) -> dict:
-
-        # -------------------------
-        # Missing proposal value
-        # -------------------------
 
         if proposed is None:
 
@@ -96,37 +111,10 @@ class EvaluationService:
                 }
             }
 
-        # -------------------------
-        # Check tender requirement
-        # -------------------------
-
-        requirement_met = self._meets_requirement(
-            required,
-            proposed,
-            field
-        )
-
-        if not requirement_met:
-
-            return {
-                "field": field,
-                "required": required,
-                "proposed": proposed,
-                "status": "red",
-                "reason": (
-                    "Proposal does not meet "
-                    "the required value."
-                ),
-                "historical_evidence": {
-                    "found": bool(historical)
-                }
-            }
-
-        # -------------------------
-        # No historical evidence
-        # -------------------------
-
         if not historical:
+
+            # Requirement is satisfied,
+            # but there is no history.
 
             return {
                 "field": field,
@@ -134,37 +122,22 @@ class EvaluationService:
                 "proposed": proposed,
                 "status": "yellow",
                 "reason": (
-                    "Proposal satisfies the requirement, "
-                    "but no historical decision exists."
+                    "Proposal satisfies the "
+                    "requirement, but no historical "
+                    "decision exists."
                 ),
                 "historical_evidence": {
                     "found": False
                 }
             }
 
-        # -------------------------
-        # Separate wins and losses
-        # -------------------------
+        historical_values = [
+            item["value"]
+            for item in historical
+            if item.get("value") is not None
+        ]
 
-        winning_values = []
-        losing_values = []
-
-        for item in historical:
-
-            value = item.get("value")
-            outcome = item.get("outcome")
-
-            if outcome == "won":
-                winning_values.append(value)
-
-            elif outcome == "lost":
-                losing_values.append(value)
-
-        # -------------------------
-        # Exact historical WIN
-        # -------------------------
-
-        if proposed in winning_values:
+        if proposed in historical_values:
 
             return {
                 "field": field,
@@ -172,61 +145,38 @@ class EvaluationService:
                 "proposed": proposed,
                 "status": "green",
                 "reason": (
-                    "This value matches a value "
-                    "from a previously won bid."
+                    "This value matches a "
+                    "previously recorded decision."
                 ),
                 "historical_evidence": {
-                    "found": True,
-                    "winning_values": winning_values,
-                    "losing_values": losing_values
+                    "found": True
                 }
             }
 
-        # -------------------------
-        # Exact historical LOSS
-        # -------------------------
-
-        if proposed in losing_values:
-
-            return {
-                "field": field,
-                "required": required,
-                "proposed": proposed,
-                "status": "yellow",
-                "reason": (
-                    "This value has appeared in a "
-                    "previously lost bid and requires review."
-                ),
-                "historical_evidence": {
-                    "found": True,
-                    "winning_values": winning_values,
-                    "losing_values": losing_values
-                }
-            }
-
-        # -------------------------
-        # Numeric historical evidence
-        # -------------------------
-
-        numeric_wins = [
-            value
-            for value in winning_values
-            if isinstance(value, (int, float))
-        ]
-
-        numeric_losses = [
-            value
-            for value in losing_values
-            if isinstance(value, (int, float))
-        ]
+        numeric_history = all(
+            isinstance(
+                value,
+                (int, float)
+            )
+            for value in historical_values
+        )
 
         if (
-            isinstance(proposed, (int, float))
-            and numeric_wins
+            isinstance(
+                proposed,
+                (int, float)
+            )
+            and historical_values
+            and numeric_history
         ):
 
-            minimum = min(numeric_wins)
-            maximum = max(numeric_wins)
+            minimum = min(
+                historical_values
+            )
+
+            maximum = max(
+                historical_values
+            )
 
             if minimum <= proposed <= maximum:
 
@@ -235,18 +185,18 @@ class EvaluationService:
                     "required": required,
                     "proposed": proposed,
                     "status": "green",
-                    "historical_evidence": {
-                        "found": True,
-                        "winning_range": {
-                            "min": minimum,
-                            "max": maximum
-                        },
-                        "losing_values": numeric_losses
+                    "historical_range": {
+                        "min": minimum,
+                        "max": maximum
                     },
                     "reason": (
-                        "The proposed value falls within "
-                        "the range of previously won bids."
-                    )
+                        "The proposed value is within "
+                        "the historically accepted "
+                        "range."
+                    ),
+                    "historical_evidence": {
+                        "found": True
+                    }
                 }
 
             return {
@@ -254,23 +204,19 @@ class EvaluationService:
                 "required": required,
                 "proposed": proposed,
                 "status": "yellow",
-                "historical_evidence": {
-                    "found": True,
-                    "winning_range": {
-                        "min": minimum,
-                        "max": maximum
-                    },
-                    "losing_values": numeric_losses
+                "historical_range": {
+                    "min": minimum,
+                    "max": maximum
                 },
                 "reason": (
-                    "The proposal satisfies the tender requirement "
-                    "but falls outside the historically successful range."
-                )
+                    "The proposal is outside the "
+                    "historically accepted range "
+                    "and requires review."
+                ),
+                "historical_evidence": {
+                    "found": True
+                }
             }
-
-        # -------------------------
-        # Unseen value
-        # -------------------------
 
         return {
             "field": field,
@@ -278,38 +224,11 @@ class EvaluationService:
             "proposed": proposed,
             "status": "yellow",
             "reason": (
-                "The proposal satisfies the requirement, "
-                "but this value has not been historically validated."
+                "The proposal satisfies the "
+                "requirement, but this value has "
+                "not previously been recorded."
             ),
             "historical_evidence": {
-                "found": True,
-                "winning_values": winning_values,
-                "losing_values": losing_values
+                "found": True
             }
         }
-
-    @staticmethod
-    def _meets_requirement(
-        required,
-        proposed,
-        field
-    ) -> bool:
-
-        # Numeric requirements such as experience
-        if isinstance(required, (int, float)):
-
-            if not isinstance(proposed, (int, float)):
-                return False
-
-            # Experience: higher is better
-            if field == "experience":
-                return proposed >= required
-
-            # Delivery: lower is better
-            if field == "delivery_period":
-                return proposed <= required
-
-            return proposed >= required
-
-        # String requirement
-        return proposed == required

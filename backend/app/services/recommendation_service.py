@@ -14,122 +14,112 @@ class RecommendationService:
         )
 
         if not evaluation_items:
+
             return {
-                "recommendation": "No recommendation",
-                "reason": "No evaluation data was provided.",
+                "recommendation":
+                    "No recommendation",
+
+                "reason":
+                    "No evaluation data was provided.",
+
                 "confidence": 0,
-                "historical_evidence": [],
-                "historical_summary": {
-                    "wins": 0,
-                    "losses": 0
-                },
-                "evaluation_summary": {
-                    "total": 0,
-                    "green": 0,
-                    "yellow": 0,
-                    "red": 0
-                }
+
+                "historical_evidence": []
             }
-
-        # =====================================================
-        # 1. GET HISTORICAL DECISIONS ONLY
-        # =====================================================
-
-        records = self.store.get_all()
-
-        historical_records = [
-            record
-            for record in records
-            if record.get("outcome") in {
-                "won",
-                "lost"
-            }
-            and record.get("fields")
-        ]
-
-        # =====================================================
-        # 2. BUILD HISTORICAL EVIDENCE
-        # =====================================================
 
         historical_evidence = []
+
+        records = self.store.get_all()
 
         for item in evaluation_items:
 
             field = item.get("field")
-            proposed = item.get("proposed")
+
+            proposed = item.get(
+                "proposed"
+            )
 
             if not field:
                 continue
 
-            winning_values = []
-            losing_values = []
-            matches = []
+            field_history = []
 
-            for record in historical_records:
+            for record in records:
 
-                outcome = record.get("outcome")
+                historical_evaluation = (
+                    record.get(
+                        "evaluation",
+                        []
+                    )
+                )
 
-                for historical_field in record.get(
-                    "fields",
-                    []
+                for historical_item in (
+                    historical_evaluation
                 ):
 
-                    if historical_field.get("field") != field:
+                    if (
+                        historical_item.get(
+                            "field"
+                        ) != field
+                    ):
                         continue
 
-                    value = historical_field.get(
-                        "value"
-                    )
+                    field_history.append({
+                        "value":
+                            historical_item.get(
+                                "proposed"
+                            ),
 
-                    match = {
-                        "value": value,
-                        "outcome": outcome,
-                        "decision": record.get(
-                            "decision"
-                        ),
-                        "record_id": record.get(
-                            "id"
-                        )
-                    }
+                        "decision":
+                            record.get(
+                                "decision"
+                            ),
 
-                    matches.append(match)
+                        "status":
+                            historical_item.get(
+                                "status"
+                            ),
 
-                    if outcome == "won":
-                        winning_values.append(value)
+                        "record_id":
+                            record.get(
+                                "id"
+                            )
+                    })
 
-                    elif outcome == "lost":
-                        losing_values.append(value)
+            winning_values = [
+                item["value"]
+                for item in field_history
+                if item["decision"] == "approved"
+            ]
+
+            losing_values = [
+                item["value"]
+                for item in field_history
+                if item["decision"] == "rejected"
+            ]
 
             historical_evidence.append({
+
                 "field": field,
+
                 "proposed": proposed,
-                "history_found": bool(matches),
-                "winning_values": winning_values,
-                "losing_values": losing_values,
-                "matches": matches[:5]
+
+                "history_found":
+                    bool(field_history),
+
+                "winning_values":
+                    winning_values[:5],
+
+                "losing_values":
+                    losing_values[:5],
+
+                "matches":
+                    field_history[:5]
             })
 
-        # =====================================================
-        # 3. COUNT HISTORICAL WINS / LOSSES
-        # =====================================================
-
-        historical_wins = sum(
-            1
-            for record in historical_records
-            if record.get("outcome") == "won"
+        total = len(
+            evaluation_items
         )
-
-        historical_losses = sum(
-            1
-            for record in historical_records
-            if record.get("outcome") == "lost"
-        )
-
-        # =====================================================
-        # 4. CURRENT EVALUATION SUMMARY
-        # =====================================================
-
-        total = len(evaluation_items)
 
         green = sum(
             1
@@ -149,9 +139,21 @@ class RecommendationService:
             if item.get("status") == "red"
         )
 
-        # =====================================================
-        # 5. DECISION
-        # =====================================================
+        historical_wins = 0
+
+        historical_losses = 0
+
+        for evidence in historical_evidence:
+
+            for match in evidence["matches"]:
+
+                if match["decision"] == "approved":
+
+                    historical_wins += 1
+
+                elif match["decision"] == "rejected":
+
+                    historical_losses += 1
 
         decision = evaluation.get(
             "decision"
@@ -162,9 +164,8 @@ class RecommendationService:
             recommendation = "Proceed"
 
             reason = (
-                "The proposal satisfies the tender "
-                "requirements and aligns with "
-                "historical decisions."
+                "The proposal satisfies "
+                "the tender requirements."
             )
 
         elif decision == "needs_review":
@@ -172,9 +173,10 @@ class RecommendationService:
             recommendation = "Review"
 
             reason = (
-                "The proposal satisfies the mandatory "
-                "requirements but contains values "
-                "that require additional review."
+                "The proposal satisfies the "
+                "mandatory requirements but "
+                "contains values that require "
+                "additional review."
             )
 
         else:
@@ -182,13 +184,10 @@ class RecommendationService:
             recommendation = "Do not proceed"
 
             reason = (
-                "The proposal does not satisfy one "
-                "or more mandatory requirements."
+                "The proposal does not satisfy "
+                "one or more mandatory "
+                "requirements."
             )
-
-        # =====================================================
-        # 6. CONFIDENCE
-        # =====================================================
 
         if total == 0:
 
@@ -196,36 +195,57 @@ class RecommendationService:
 
         else:
 
+            compliance_score = (
+                green +
+                (yellow * 0.5)
+            ) / total
+
             confidence = (
-                (
-                    green
-                    + (yellow * 0.5)
-                )
-                / total
-                * 100
+                compliance_score * 100
+            )
+
+        if historical_wins > 0:
+
+            confidence += min(
+                historical_wins * 2,
+                10
+            )
+
+        if historical_losses > 0:
+
+            confidence -= min(
+                historical_losses * 2,
+                10
             )
 
         confidence = round(
-            max(0, min(100, confidence)),
+            max(
+                0,
+                min(100, confidence)
+            ),
             2
         )
 
-        # =====================================================
-        # 7. RETURN
-        # =====================================================
-
         return {
-            "recommendation": recommendation,
 
-            "reason": reason,
+            "recommendation":
+                recommendation,
 
-            "confidence": confidence,
+            "reason":
+                reason,
 
-            "historical_evidence": historical_evidence,
+            "confidence":
+                confidence,
+
+            "historical_evidence":
+                historical_evidence,
 
             "historical_summary": {
-                "wins": historical_wins,
-                "losses": historical_losses
+                "wins":
+                    historical_wins,
+
+                "losses":
+                    historical_losses
             },
 
             "evaluation_summary": {

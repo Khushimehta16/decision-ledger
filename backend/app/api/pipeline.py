@@ -1,11 +1,22 @@
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
-from fastapi import APIRouter, UploadFile, File, HTTPException
+from fastapi import (
+    APIRouter,
+    UploadFile,
+    File,
+    HTTPException,
+    Depends
+)
+
+from sqlalchemy.orm import Session
+
+from app.core.database import get_db
 
 from app.services.tender_processor import TenderProcessor
 from app.services.proposal_processor import ProposalProcessor
 from app.services.decision_pipeline import DecisionPipeline
+from app.services.decision_store import DecisionStore
 
 
 router = APIRouter(
@@ -20,13 +31,15 @@ ALLOWED_EXTENSIONS = {
 }
 
 
-pipeline = DecisionPipeline()
-
-
 @router.post("/process")
 async def process_documents(
+
     tender_file: UploadFile = File(...),
-    proposal_file: UploadFile = File(...)
+
+    proposal_file: UploadFile = File(...),
+
+    db: Session = Depends(get_db)
+
 ):
 
     tender_path = None
@@ -34,11 +47,12 @@ async def process_documents(
 
     try:
 
-        # =====================================================
+        # =================================================
         # 1. VALIDATE TENDER
-        # =====================================================
+        # =================================================
 
         if not tender_file.filename:
+
             raise HTTPException(
                 status_code=400,
                 detail="Tender filename is required."
@@ -49,17 +63,18 @@ async def process_documents(
         ).suffix.lower()
 
         if tender_extension not in ALLOWED_EXTENSIONS:
+
             raise HTTPException(
                 status_code=400,
                 detail="Tender must be PDF or DOCX."
             )
 
-
-        # =====================================================
+        # =================================================
         # 2. VALIDATE PROPOSAL
-        # =====================================================
+        # =================================================
 
         if not proposal_file.filename:
+
             raise HTTPException(
                 status_code=400,
                 detail="Proposal filename is required."
@@ -70,35 +85,37 @@ async def process_documents(
         ).suffix.lower()
 
         if proposal_extension not in ALLOWED_EXTENSIONS:
+
             raise HTTPException(
                 status_code=400,
                 detail="Proposal must be PDF or DOCX."
             )
 
-
-        # =====================================================
-        # 3. READ DOCUMENTS
-        # =====================================================
+        # =================================================
+        # 3. READ FILES
+        # =================================================
 
         tender_content = await tender_file.read()
+
         proposal_content = await proposal_file.read()
 
         if not tender_content:
+
             raise HTTPException(
                 status_code=400,
                 detail="Tender file is empty."
             )
 
         if not proposal_content:
+
             raise HTTPException(
                 status_code=400,
                 detail="Proposal file is empty."
             )
 
-
-        # =====================================================
-        # 4. CREATE TEMPORARY TENDER FILE
-        # =====================================================
+        # =================================================
+        # 4. TEMP TENDER
+        # =================================================
 
         with NamedTemporaryFile(
             delete=False,
@@ -113,10 +130,9 @@ async def process_documents(
                 temporary_tender.name
             )
 
-
-        # =====================================================
-        # 5. CREATE TEMPORARY PROPOSAL FILE
-        # =====================================================
+        # =================================================
+        # 5. TEMP PROPOSAL
+        # =================================================
 
         with NamedTemporaryFile(
             delete=False,
@@ -131,21 +147,21 @@ async def process_documents(
                 temporary_proposal.name
             )
 
-
-        # =====================================================
-        # 6. EXTRACT TENDER REQUIREMENTS
-        # =====================================================
+        # =================================================
+        # 6. TENDER EXTRACTION
+        # =================================================
 
         tender_result = TenderProcessor.process(
             str(tender_path)
         )
 
-        requirements = tender_result[
-            "requirements"
-        ]
-
+        requirements = tender_result.get(
+            "requirements",
+            []
+        )
 
         if not requirements:
+
             raise HTTPException(
                 status_code=400,
                 detail=(
@@ -154,21 +170,21 @@ async def process_documents(
                 )
             )
 
-
-        # =====================================================
-        # 7. EXTRACT PROPOSAL VALUES
-        # =====================================================
+        # =================================================
+        # 7. PROPOSAL EXTRACTION
+        # =================================================
 
         proposal_result = ProposalProcessor.process(
             str(proposal_path)
         )
 
-        proposal = proposal_result[
-            "proposal"
-        ]
-
+        proposal = proposal_result.get(
+            "proposal",
+            []
+        )
 
         if not proposal:
+
             raise HTTPException(
                 status_code=400,
                 detail=(
@@ -177,22 +193,31 @@ async def process_documents(
                 )
             )
 
+        # =================================================
+        # 8. DATABASE STORE
+        # =================================================
 
-        # =====================================================
-        # 8. RUN DECISION PIPELINE
-        # =====================================================
+        store = DecisionStore(db)
+
+        # =================================================
+        # 9. DECISION PIPELINE
+        # =================================================
+
+        pipeline = DecisionPipeline(
+            store
+        )
 
         pipeline_result = pipeline.run(
             requirements=requirements,
             proposal=proposal
         )
 
-
-        # =====================================================
-        # 9. RETURN COMPLETE RESULT
-        # =====================================================
+        # =================================================
+        # 10. RESPONSE
+        # =================================================
 
         return {
+
             "tender": {
                 "filename": tender_file.filename,
                 "requirements": requirements
@@ -203,55 +228,61 @@ async def process_documents(
                 "values": proposal
             },
 
-            "evaluation": pipeline_result[
-                "evaluation"
-            ],
+            "evaluation": pipeline_result.get(
+                "evaluation",
+                []
+            ),
 
-            "decision": pipeline_result[
+            "decision": pipeline_result.get(
                 "decision"
-            ],
+            ),
 
-            "summary": pipeline_result[
-                "summary"
-            ],
+            "summary": pipeline_result.get(
+                "summary",
+                {}
+            ),
 
-            "recommendation": pipeline_result[
-                "recommendation"
-            ],
+            "recommendation": pipeline_result.get(
+                "recommendation",
+                {}
+            ),
 
-            "ledger": pipeline_result[
+            "ledger": pipeline_result.get(
                 "ledger"
-            ],
+            ),
 
             "message": (
-                "Tender and proposal were processed "
-                "through the complete decision pipeline."
+                "Tender and proposal were "
+                "processed through the complete "
+                "decision pipeline."
             )
         }
-
 
     except HTTPException:
         raise
 
-
     except Exception as error:
 
-        raise HTTPException(
-            status_code=400,
-            detail=(
-                f"Unable to process documents: {str(error)}"
-            )
+        print(
+            "PIPELINE ERROR:",
+            repr(error)
         )
 
+        raise HTTPException(
+            status_code=500,
+            detail=f"Pipeline error: {str(error)}"
+        )
 
     finally:
 
         if tender_path:
+
             tender_path.unlink(
                 missing_ok=True
             )
 
         if proposal_path:
+
             proposal_path.unlink(
                 missing_ok=True
             )

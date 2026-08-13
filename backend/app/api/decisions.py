@@ -1,13 +1,23 @@
 from uuid import uuid4
 
-from fastapi import APIRouter, HTTPException
+from fastapi import (
+    APIRouter,
+    Depends,
+    HTTPException
+)
+
+from sqlalchemy.orm import Session
 
 from app.schemas.decision_schema import (
     DecisionCreate,
     DecisionResponse
 )
 
-from app.services.store import decision_store
+from app.core.database import get_db
+
+from app.services.decision_store import (
+    DecisionStore
+)
 
 
 router = APIRouter(
@@ -16,39 +26,59 @@ router = APIRouter(
 )
 
 
+# =====================================================
+# CREATE DECISION
+# =====================================================
+
 @router.post(
     "/",
     response_model=DecisionResponse
 )
-def create_decision(data: DecisionCreate):
+def create_decision(
+    data: DecisionCreate,
+    db: Session = Depends(get_db)
+):
+
+    store = DecisionStore(db)
 
     decision = {
         "id": str(uuid4()),
+
         "tender_id": data.tender_id,
+
         "proposal_id": data.proposal_id,
+
         "company_id": data.company_id,
+
         "decision": data.decision,
+
         "outcome": data.outcome,
+
         "reason": data.reason,
 
         "fields": [
-            {
-                "field": item.field,
-                "value": item.value
-            }
+            item.model_dump()
             for item in data.fields
         ]
     }
 
-    decision_store.save(decision)
+    return store.save(
+        decision
+    )
 
-    return decision
 
+# =====================================================
+# GET ALL DECISIONS
+# =====================================================
 
 @router.get("/")
-def get_decisions():
+def get_decisions(
+    db: Session = Depends(get_db)
+):
 
-    records = decision_store.get_all()
+    store = DecisionStore(db)
+
+    records = store.get_all()
 
     return {
         "count": len(records),
@@ -56,14 +86,24 @@ def get_decisions():
     }
 
 
-@router.get("/{decision_id}")
-def get_decision(decision_id: str):
+# =====================================================
+# GET DECISION BY ID
+# =====================================================
 
-    decision = decision_store.get_by_id(
+@router.get("/{decision_id}")
+def get_decision(
+    decision_id: str,
+    db: Session = Depends(get_db)
+):
+
+    store = DecisionStore(db)
+
+    decision = store.get_by_id(
         decision_id
     )
 
     if not decision:
+
         raise HTTPException(
             status_code=404,
             detail="Decision not found"
