@@ -2,6 +2,7 @@ from pathlib import Path
 
 from pypdf import PdfReader
 from docx import Document
+import pdfplumber
 
 
 class DocumentReader:
@@ -51,3 +52,28 @@ class DocumentReader:
                 paragraphs.append(paragraph.text)
 
         return "\n".join(paragraphs)
+
+    @staticmethod
+    def extract_pages_with_words(file_path: str) -> list[dict] | None:
+        """
+        PDF only — returns per-page word positions for highlighting.
+        Returns None for DOCX, since python-docx has no reliable
+        page/position concept to hook into.
+        """
+
+        extension = Path(file_path).suffix.lower()
+
+        if extension != ".pdf":
+            return None
+
+        pages = []
+
+        with pdfplumber.open(file_path) as pdf:
+            for page_number, page in enumerate(pdf.pages, start=1):
+                words = page.extract_words()
+                pages.append({
+                    "page_number": page_number,
+                    "words": words
+                })
+
+        return pages

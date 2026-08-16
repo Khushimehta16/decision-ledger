@@ -51,6 +51,13 @@ class EvaluationService:
                 historical
             )
 
+            # Carry through page/bbox from the tender extraction so the
+            # frontend doesn't need to cross-reference two separate lists.
+            result["page"] = requirement.get("page")
+            result["bbox"] = requirement.get("bbox")
+
+            results.append(result)
+
             results.append(result)
 
             if result["status"] == "green":

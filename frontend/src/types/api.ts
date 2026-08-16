@@ -1,112 +1,125 @@
-// Mirrors backend/app/schemas/user_schema.py
-export interface RegisterPayload {
-  name: string;
-  email: string;
-  password: string;
+// Mirrors backend/app/services/requirement_extractor.py and
+// proposal_extractor.py — both tender requirements and proposal values
+// use this same {field, value} shape.
+export interface FieldValue {
+  field: string;
+  value: string | number;
 }
 
-export interface LoginPayload {
-  email: string;
-  password: string;
+// Backend's own status vocabulary (evaluation_service.py::_evaluate_field)
+export type EvalStatus = "green" | "yellow" | "red";
+
+// Our display vocabulary, used by StatusBadge/StatusDot components.
+export type FieldStatus = "ok" | "review" | "risk";
+
+export interface HistoricalEvidence {
+  found: boolean;
 }
 
-export interface UserResponse {
-  id: number;
-  name: string;
-  email: string;
-  role: string;
+export interface HistoricalRange {
+  min: number;
+  max: number;
 }
 
-export interface TokenResponse {
-  access_token: string;
-  token_type: string;
+// Matches the bbox dict produced by RequirementExtractor.extract_with_positions
+// (backend/app/services/requirement_extractor.py). Coordinates are in PDF
+// points, top-left origin, matching pdfplumber's convention.
+export interface FieldBBox {
+  x0: number;
+  x1: number;
+  top: number;
+  bottom: number;
 }
 
-// Mirrors backend/app/api/documents.py upload response
-export interface DocumentUploadResponse {
+export interface EvaluationItem {
+  field: string;
+  required: string | number;
+  proposed: string | number | null;
+  status: EvalStatus;
+  reason: string;
+  historical_evidence: HistoricalEvidence;
+  historical_range?: HistoricalRange;
+  // Both null for DOCX-derived requirements, or if position-aware
+  // extraction didn't run/find a match for this field.
+  page: number | null;
+  bbox: FieldBBox | null;
+}
+
+export type Decision = "approved" | "needs_review" | "rejected";
+
+export interface EvaluationSummary {
+  total: number;
+  green: number;
+  yellow: number;
+  red: number;
+}
+
+// Mirrors backend/app/services/recommendation_service.py
+export type RecommendationLabel = "Proceed" | "Review" | "Do not proceed" | "No recommendation";
+
+export interface HistoricalMatch {
+  value: string | number;
+  outcome: "won" | "lost";
+  decision: string;
+  record_id: string;
+}
+
+export interface RecommendationEvidence {
+  field: string;
+  proposed: string | number | null;
+  history_found: boolean;
+  winning_values: (string | number)[];
+  losing_values: (string | number)[];
+  matches: HistoricalMatch[];
+}
+
+export interface Recommendation {
+  recommendation: RecommendationLabel;
+  reason: string;
+  confidence: number;
+  historical_evidence: RecommendationEvidence[];
+  historical_summary: { wins: number; losses: number };
+  evaluation_summary: EvaluationSummary;
+}
+
+export interface LedgerRecord {
+  id: string;
+  created_at: string;
+  tender_id: string | null;
+  proposal_id: string | null;
+  decision: Decision;
+  evaluation: EvaluationItem[];
+  summary: EvaluationSummary;
+  recommendation: Recommendation;
+  reason: string;
+}
+
+// Mirrors backend/app/api/pipeline.py — POST /pipeline/process response
+export interface PipelineProcessResponse {
+  tender: {
+    filename: string;
+    requirements: FieldValue[];
+  };
+  proposal: {
+    filename: string;
+    values: FieldValue[];
+  };
+  evaluation: EvaluationItem[];
+  decision: Decision;
+  summary: EvaluationSummary;
+  recommendation: Recommendation;
+  ledger: LedgerRecord;
   message: string;
-  document_id: string;
-  filename: string;
-  file_type: string;
-  text_length: number;
-  requirements: ExtractedClause[];
 }
 
-export interface ExtractedClause {
-  clause_number: string;
-  text: string;
-}
-
-// Mirrors backend/app/schemas/company_schema.py
-export interface CompanyCreate {
-  name: string;
-}
+// Mirrors backend/app/schemas/company_schema.py, tender_schema.py
 export interface Company {
   id: string;
   name: string;
-}
-
-// Mirrors backend/app/schemas/tender_schema.py
-export interface TenderCreate {
-  title: string;
-  domain: string;
-  company_id: string;
 }
 export interface Tender {
   id: string;
   title: string;
   domain: string;
   company_id: string;
-}
-
-// Mirrors backend/app/schemas/requirement_schema.py
-export interface RequirementCreate {
-  tender_id: string;
-  field_name: string;
-  quantifiable_value: Record<string, unknown>;
-}
-export interface Requirement {
-  id: string;
-  tender_id: string;
-  field_name: string;
-  quantifiable_value: Record<string, unknown>;
-}
-
-// Mirrors backend/app/schemas/proposal_schema.py
-export interface ProposalCreate {
-  applied_tender_id: string;
-  field_name: string;
-  proposed: Record<string, unknown>;
-}
-export interface Proposal {
-  id: string;
-  applied_tender_id: string;
-  field_name: string;
-  proposed: Record<string, unknown>;
-}
-
-// Mirrors backend/app/schemas/decision_schema.py
-export type DecisionStatus = "accepted" | "rejected" | "neither";
-export interface DecisionCreate {
-  proposal_id: string;
-  status: DecisionStatus;
-}
-export interface Decision {
-  id: string;
-  proposal_id: string;
-  status: string;
-}
-
-// Mirrors backend/app/api/evaluate.py response shape
-export type EvalStatus = "green" | "yellow" | "red";
-export interface EvaluationResult {
-  status: EvalStatus;
-  reason: string;
-}
-export type EvaluationResponse = Record<string, EvaluationResult>;
-
-// Mirrors backend/app/api/recommendations.py response
-export type RecommendationLabel = "Accept" | "Review" | "Reject";
-export interface RecommendationResponse {
-  recommendation: RecommendationLabel;
 }
