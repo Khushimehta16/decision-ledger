@@ -58,8 +58,6 @@ class EvaluationService:
 
             results.append(result)
 
-            results.append(result)
-
             if result["status"] == "green":
                 green += 1
 
